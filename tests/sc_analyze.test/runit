@@ -363,5 +363,33 @@ echo "ok: required on: schema change failed and the index was not created"
 sendtocluster "put tunable sc_analyze_required 0" > /dev/null
 sendtocluster "exec procedure sys.cmd.send('analyze sample')" > /dev/null
 
+# An 'analyze abort' must not carry over to the next schema-change analyze
+echo "=== analyze abort ==="
+run "drop table if exists t5" > /dev/null
+run "create table t5(a int, b int)" > /dev/null
+run "create index t5b on t5(b)" > /dev/null
+run "insert into t5 select value, value from generate_series(1, 20000)" > /dev/null
+master=$(getmaster)
+host=${master:+--host $master}
+log=$TESTDIR/logs/${DBNAME}${master:+.$master}.db
+on_master() {
+    cdb2sql ${CDB2_OPTIONS} $dbnm ${host:-default} "$1"
+}
+aborts=$(grep -c "Aborting Analyze because of send analyze abort" $log)
+# summarize sleeps a second per leaf page, so this analyze is still running when we abort it
+on_master "put tunable debug_sleep_in_summarize 1" > /dev/null
+on_master "analyze t5" > /dev/null 2>&1 &
+apid=$!
+sleep 3
+on_master "exec procedure sys.cmd.send('analyze abort')" > /dev/null
+wait $apid
+on_master "put tunable debug_sleep_in_summarize 0" > /dev/null
+if [ "$(grep -c "Aborting Analyze because of send analyze abort" $log)" -le "$aborts" ]; then
+    echo "FAIL: the analyze was not aborted"
+    exit 1
+fi
+run "create index t5a on t5(a)" > /dev/null
+assert_stats_present t5 T5A "create index after an aborted analyze"
+
 echo "SUCCESS"
 exit 0

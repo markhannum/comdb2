@@ -1536,6 +1536,7 @@ int analyze_new_indexes(struct dbtable *newdb, struct dbtable *olddb, const int 
         *why = "another analyze is running";
         return -1;
     }
+    analyze_abort_requested = 0; /* an earlier 'analyze abort' must not cancel this one */
 
     /* Coverage: whatever this table is configured for, else the default. */
     scale = bdb_attr_get(thedb->bdb_attr, BDB_ATTR_DEFAULT_ANALYZE_PERCENT);
