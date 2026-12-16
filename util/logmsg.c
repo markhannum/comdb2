@@ -26,7 +26,7 @@ static int ended_with_newline = 1;
 
 #ifndef BUILDING_TOOLS
 #include <ctrace.h>
-int gbl_logmsg_epochms = 0;
+int gbl_logmsg_epochms = 1; /* scratch */
 #endif
 
 /* from io_override.c */
@@ -56,7 +56,7 @@ void logmsg_set_thd(int onoff)
 }
 
 void logmsg_set_time(int onoff) {
-    do_time = onoff;
+    do_time = 1; /* scratch: always timestamp, to time physrep startup */
 }
 
 void logmsg_set_syslog(int onoff) {
