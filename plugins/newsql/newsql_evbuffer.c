@@ -49,6 +49,7 @@ void dump_request(const CDB2SQLQUERY *q);
 
 int gbl_new_connection_grace_ms = 100;
 extern int gbl_incoherent_clnt_wait;
+extern int gbl_2pc;
 extern int gbl_new_leader_duration;
 extern SSL_CTX *gbl_ssl_ctx;
 extern ssl_mode gbl_client_ssl_mode;
@@ -790,6 +791,18 @@ static void process_disttxn(struct newsql_appdata_evbuffer *appdata, CDB2DISTTXN
     struct evbuffer *buf = sql_wrbuf(appdata->writer);
     CDB2DISTTXNRESPONSE response = CDB2__DISTTXNRESPONSE__INIT;
     int rcode = 0;
+    /* 2pc control messages are unauthenticated; refuse them unless 2pc is enabled */
+    if (!gbl_2pc) {
+        static time_t last_warn;
+        time_t now = time(NULL);
+        if (now != last_warn) {
+            last_warn = now;
+            logmsg(LOGMSG_WARN, "%s: rejecting disttxn request from %s: enable_2pc is off\n", __func__,
+                   appdata->clnt.origin ? appdata->clnt.origin : "unknown");
+        }
+        rcode = -1;
+        goto sendresponse;
+    }
     if (!bdb_amimaster(thedb->bdb_env) || bdb_lock_desired(thedb->bdb_env)) {
         rcode = -1;
         goto sendresponse;

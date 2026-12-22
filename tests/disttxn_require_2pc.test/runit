@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+bash -n "$0" || exit 1
+
+# With enable_2pc off, a raw DISTTXN control message (commit, abort, ...) is rejected before it is acted on.
+
+db=$1
+set -e
+
+function fail
+{
+    echo "FAILED: $*"
+    exit 1
+}
+
+master=$(cdb2sql --tabs ${CDB2_OPTIONS} $db default "select host from comdb2_cluster where is_master='Y'")
+port=$(cdb2sql --tabs ${CDB2_OPTIONS} $db default "select port from comdb2_cluster where is_master='Y'")
+if [[ -n "$CLUSTER" ]]; then
+    log=$TESTDIR/logs/$db.$master.db
+else
+    log=$TESTDIR/logs/$db.db
+fi
+[[ $(cdb2sql --tabs ${CDB2_OPTIONS} $db default "select value from comdb2_tunables where name='enable_2pc'") == "OFF" ]] ||
+    fail "enable_2pc is not off by default"
+
+for op in commit abort discard heartbeat; do
+    echo "== $op is rejected"
+    out=$(${TESTSBUILDDIR}/disttxn_send $master $port $db $op faketxn-$op)
+    echo "$out"
+    [[ "$out" == "rcode -1" ]] || fail "$op returned '$out'"
+    sleep 1 # the rejection is logged at most once a second
+done
+grep -q "rejecting disttxn request from .*: enable_2pc is off" $log || fail "no rejection logged in $log"
+
+echo "Testcase passed."
